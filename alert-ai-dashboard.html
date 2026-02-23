@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SentinelAI — Sistema de Priorización Inteligente de Alertas</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg: #060a0f;
+    --surface: #0d1520;
+    --surface2: #111d2e;
+    --border: #1a2e45;
+    --text: #c8dff5;
+    --text-dim: #4a6a8a;
+    --accent: #00d4ff;
+    --red: #ff3b5c;
+    --orange: #ff8a00;
+    --green: #00e676;
+    --blue: #448aff;
+    --grid: rgba(0,212,255,0.03);
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Glow orbs */
+  body::after {
+    content: '';
+    position: fixed;
+    top: -200px; right: -200px;
+    width: 600px; height: 600px;
+    background: radial-gradient(circle, rgba(0,212,255,0.04) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container { position: relative; z-index: 1; padding: 0 24px 40px; max-width: 1400px; margin: 0 auto; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(6,10,15,0.9);
+    backdrop-filter: blur(10px);
+    position: sticky; top: 0; z-index: 100;
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .logo-icon {
+    width: 36px; height: 36px;
+    border: 1.5px solid var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+    color: var(--accent);
+    position: relative;
+    clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+    background: rgba(0,212,255,0.05);
+  }
+
+  .logo h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+  }
+
+  .logo h1 span { color: var(--accent); }
+
+  .header-meta {
+    display: flex; align-items: center; gap: 20px;
+    font-size: 11px; color: var(--text-dim);
+  }
+
+  .live-indicator {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--green);
+  }
+
+  .live-dot {
+    width: 6px; height: 6px;
+    background: var(--green);
+    border-radius: 50%;
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.8); }
+  }
+
+  /* Stats bar */
+  .stats-bar {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 16px; margin: 24px 0;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+    cursor: default;
+    transition: border-color 0.2s;
+  }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+
+  .stat-card.red::before { background: var(--red); }
+  .stat-card.orange::before { background: var(--orange); }
+  .stat-card.green::before { background: var(--green); }
+  .stat-card.blue::before { background: var(--blue); }
+
+  .stat-card:hover { border-color: rgba(0,212,255,0.3); }
+
+  .stat-label { font-size: 10px; color: var(--text-dim); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; }
+
+  .stat-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 36px;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .stat-card.red .stat-value { color: var(--red); }
+  .stat-card.orange .stat-value { color: var(--orange); }
+  .stat-card.green .stat-value { color: var(--green); }
+  .stat-card.blue .stat-value { color: var(--blue); }
+
+  .stat-sub { font-size: 10px; color: var(--text-dim); margin-top: 6px; }
+
+  /* Main grid */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 16px;
+  }
+
+  /* Panel */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .panel-header .title { color: var(--text); font-weight: 600; }
+
+  /* Alert table */
+  .alert-list { overflow-y: auto; max-height: 520px; }
+
+  .alert-item {
+    display: grid;
+    grid-template-columns: 28px 1fr auto 110px 90px;
+    gap: 12px;
+    align-items: center;
+    padding: 14px 20px;
+    border-bottom: 1px solid rgba(26,46,69,0.5);
+    cursor: pointer;
+    transition: background 0.15s;
+    font-size: 12px;
+    animation: slideIn 0.4s ease forwards;
+    opacity: 0;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(-10px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .alert-item:hover { background: rgba(0,212,255,0.03); }
+
+  .alert-item.selected { background: rgba(0,212,255,0.06); border-left: 2px solid var(--accent); }
+
+  .severity-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    margin: auto;
+  }
+
+  .sev-critical { background: var(--red); box-shadow: 0 0 8px rgba(255,59,92,0.6); }
+  .sev-medium { background: var(--orange); box-shadow: 0 0 8px rgba(255,138,0,0.4); }
+  .sev-fp { background: var(--green); box-shadow: 0 0 8px rgba(0,230,118,0.4); }
+  .sev-edu { background: var(--blue); box-shadow: 0 0 8px rgba(68,138,255,0.4); }
+
+  .alert-main { min-width: 0; }
+  .alert-name { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+  .alert-source { color: var(--text-dim); font-size: 10px; margin-top: 2px; }
+
+  .ai-badge {
+    font-size: 9px;
+    letter-spacing: 1px;
+    padding: 3px 8px;
+    border-radius: 2px;
+    font-weight: 700;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .badge-critical { background: rgba(255,59,92,0.15); color: var(--red); border: 1px solid rgba(255,59,92,0.3); }
+  .badge-medium { background: rgba(255,138,0,0.15); color: var(--orange); border: 1px solid rgba(255,138,0,0.3); }
+  .badge-fp { background: rgba(0,230,118,0.15); color: var(--green); border: 1px solid rgba(0,230,118,0.3); }
+  .badge-edu { background: rgba(68,138,255,0.15); color: var(--blue); border: 1px solid rgba(68,138,255,0.3); }
+
+  .alert-time { color: var(--text-dim); font-size: 10px; text-align: right; }
+  .alert-score { text-align: right; }
+  .score-bar-wrap { height: 3px; background: var(--border); margin-top: 4px; }
+  .score-bar { height: 100%; transition: width 0.5s ease; }
+
+  /* Sidebar */
+  .sidebar { display: flex; flex-direction: column; gap: 16px; }
+
+  /* AI Analysis panel */
+  .analysis-content { padding: 20px; font-size: 12px; }
+
+  .context-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 10px; margin-bottom: 20px;
+  }
+
+  .ctx-item {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: 12px;
+  }
+
+  .ctx-label { font-size: 9px; color: var(--text-dim); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 4px; }
+  .ctx-value { font-size: 13px; color: var(--text); font-weight: 600; }
+
+  .ai-reasoning {
+    background: rgba(0,212,255,0.03);
+    border: 1px solid rgba(0,212,255,0.1);
+    padding: 14px;
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.7;
+    margin-bottom: 16px;
+  }
+
+  .ai-reasoning strong { color: var(--accent); }
+
+  .confidence-meter { margin-bottom: 16px; }
+  .confidence-label { font-size: 10px; color: var(--text-dim); margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .confidence-track { height: 6px; background: var(--border); border-radius: 0; }
+  .confidence-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), #00ff9d);
+    transition: width 0.8s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .action-buttons { display: flex; gap: 8px; }
+
+  .btn {
+    flex: 1;
+    padding: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text-dim);
+    transition: all 0.15s;
+    font-weight: 600;
+  }
+
+  .btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(0,212,255,0.05); }
+
+  .btn.primary { border-color: var(--accent); color: var(--accent); }
+
+  /* Context timeline */
+  .timeline { padding: 16px 20px; }
+
+  .timeline-item {
+    display: flex; gap: 12px;
+    padding-bottom: 16px;
+    position: relative;
+  }
+
+  .timeline-item::before {
+    content: '';
+    position: absolute;
+    left: 10px; top: 20px;
+    width: 1px; bottom: 0;
+    background: var(--border);
+  }
+
+  .timeline-item:last-child::before { display: none; }
+
+  .tl-dot {
+    width: 20px; height: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px;
+    color: var(--text-dim);
+    flex-shrink: 0;
+    border-radius: 50%;
+    z-index: 1;
+  }
+
+  .tl-content { font-size: 11px; }
+  .tl-title { color: var(--text); font-weight: 600; margin-bottom: 2px; }
+  .tl-time { color: var(--text-dim); font-size: 10px; }
+
+  /* VLAN map */
+  .vlan-display { padding: 16px 20px; }
+
+  .vlan-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(26,46,69,0.5);
+    font-size: 11px;
+  }
+
+  .vlan-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .vlan-name { flex: 1; }
+  .vlan-count { color: var(--text-dim); font-size: 10px; }
+
+  /* New alert simulator */
+  .simulator { padding: 20px; }
+
+  .sim-title { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text-dim); margin-bottom: 16px; }
+
+  .sim-select {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    appearance: none;
+  }
+
+  .sim-select:focus { outline: none; border-color: var(--accent); }
+
+  .sim-btn {
+    width: 100%;
+    padding: 12px;
+    background: rgba(0,212,255,0.08);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    cursor: pointer;
+    font-weight: 700;
+    transition: all 0.2s;
+  }
+
+  .sim-btn:hover { background: rgba(0,212,255,0.15); }
+  .sim-btn:active { transform: scale(0.98); }
+
+  /* Processing animation */
+  .processing {
+    display: none;
+    text-align: center;
+    padding: 20px;
+    font-size: 11px;
+    color: var(--accent);
+  }
+
+  .processing.active { display: block; }
+
+  .proc-dots span {
+    display: inline-block;
+    animation: blink 1.2s ease-in-out infinite;
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  .proc-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .proc-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes blink {
+    0%, 100% { opacity: 0.2; }
+    50% { opacity: 1; }
+  }
+
+  .footer-bar {
+    margin-top: 20px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 10px; color: var(--text-dim);
+  }
+
+  .scrollbar-thin::-webkit-scrollbar { width: 4px; }
+  .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: var(--border); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">⬡</div>
+    <div>
+      <h1>Sentinel<span>AI</span></h1>
+      <div style="font-size:9px;color:var(--text-dim);letter-spacing:1.5px;margin-top:2px;">SISTEMA DE PRIORIZACIÓN INTELIGENTE</div>
+    </div>
+  </div>
+  <div class="header-meta">
+    <div class="live-indicator"><div class="live-dot"></div>EN VIVO</div>
+    <div id="clock">--:--:--</div>
+    <div id="school-status" style="color:var(--green)">⬡ HORARIO LECTIVO</div>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- Stats -->
+  <div class="stats-bar">
+    <div class="stat-card red">
+      <div class="stat-label">🔴 Crítico Real</div>
+      <div class="stat-value" id="count-critical">2</div>
+      <div class="stat-sub">Requiere acción inmediata</div>
+    </div>
+    <div class="stat-card orange">
+      <div class="stat-label">🟠 Riesgo Medio</div>
+      <div class="stat-value" id="count-medium">5</div>
+      <div class="stat-sub">Monitorear activamente</div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-label">🟢 Falso Positivo</div>
+      <div class="stat-value" id="count-fp">11</div>
+      <div class="stat-sub">Suprimidos por IA</div>
+    </div>
+    <div class="stat-card blue">
+      <div class="stat-label">🔵 Actividad Educativa</div>
+      <div class="stat-value" id="count-edu">8</div>
+      <div class="stat-sub">Contexto pedagógico</div>
+    </div>
+  </div>
+
+  <!-- Main layout -->
+  <div class="main-grid">
+
+    <!-- Alert list -->
+    <div>
+      <div class="panel">
+        <div class="panel-header">
+          <span class="title">Feed de Alertas — Análisis IA en Tiempo Real</span>
+          <span id="alert-total">26 eventos procesados</span>
+        </div>
+        <div class="alert-list scrollbar-thin" id="alert-list"></div>
+      </div>
+
+      <!-- VLAN + Simulator row -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;">
+        <div class="panel">
+          <div class="panel-header"><span class="title">Estado VLANs</span></div>
+          <div class="vlan-display">
+            <div class="vlan-item"><div class="vlan-dot" style="background:#ff3b5c"></div><span class="vlan-name">VLAN 10 — Administración</span><span class="vlan-count">2 alertas</span></div>
+            <div class="vlan-item"><div class="vlan-dot" style="background:#ff8a00"></div><span class="vlan-name">VLAN 20 — Docentes</span><span class="vlan-count">3 alertas</span></div>
+            <div class="vlan-item"><div class="vlan-dot" style="background:#448aff"></div><span class="vlan-name">VLAN 30 — Laboratorio</span><span class="vlan-count">8 alertas</span></div>
+            <div class="vlan-item"><div class="vlan-dot" style="background:#00e676"></div><span class="vlan-name">VLAN 40 — Alumnos</span><span class="vlan-count">5 alertas</span></div>
+            <div class="vlan-item" style="border:none"><div class="vlan-dot" style="background:#7b61ff"></div><span class="vlan-name">DMZ — Servidores</span><span class="vlan-count">8 alertas</span></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><span class="title">Simulador de Eventos</span></div>
+          <div class="simulator">
+            <div class="sim-title">Inyectar evento de prueba</div>
+            <select class="sim-select" id="sim-scenario">
+              <option value="nmap">Nmap scan — VLAN Laboratorio (alumno)</option>
+              <option value="bruteforce">Brute force SSH — Servidor prod</option>
+              <option value="exfil">Data exfiltration — VLAN Admin</option>
+              <option value="malware">Malware C2 beacon — Equipo docente</option>
+              <option value="login">Múltiples logins fallidos — Alumno</option>
+              <option value="vuln">Exploit attempt — DMZ</option>
+            </select>
+            <button class="sim-btn" onclick="simulateEvent()">⬡ ANALIZAR CON IA</button>
+            <div class="processing" id="processing">
+              <div class="proc-dots"><span>●</span><span>●</span><span>●</span></div>
+              <div style="margin-top:8px;letter-spacing:1px;">MOTOR IA PROCESANDO</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <!-- Analysis -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="title">Análisis Contextual IA</span>
+          <span>GPT-4 + Rules</span>
+        </div>
+        <div class="analysis-content" id="analysis-panel">
+          <div style="color:var(--text-dim);font-size:11px;text-align:center;padding:20px;">
+            Selecciona una alerta para ver el análisis contextual de la IA
+          </div>
+        </div>
+      </div>
+
+      <!-- Timeline -->
+      <div class="panel">
+        <div class="panel-header"><span class="title">Historial del Dispositivo</span></div>
+        <div class="timeline" id="device-timeline">
+          <div style="color:var(--text-dim);font-size:11px;text-align:center;padding:10px;">Sin dispositivo seleccionado</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-bar">
+    <span>SentinelAI v1.0 — ASIR TFG Proyecto | Wazuh + Suricata + Motor IA Contextual</span>
+    <span id="processed-count">Procesados: 26 eventos | Fatiga reducida: 78%</span>
+  </div>
+</div>
+
+<script>
+// ─── Data ────────────────────────────────────────────────────────────────────
+
+const ALERTS_DATA = [
+  {
+    id: 1, name: "Nmap Network Scan Detected", source: "Suricata IDS → VLAN 30",
+    type: "edu", score: 12, wazuh: 10, time: "09:42:15",
+    ip: "192.168.30.45", user: "alumno_garcia", vlan: "VLAN 30 — Lab",
+    reasoning: "<strong>Actividad educativa supervisada.</strong> El escaneo Nmap fue detectado desde 192.168.30.45 durante horario lectivo de Ciberseguridad (9:30-11:00). El dispositivo pertenece al inventario del laboratorio. No hay movimiento lateral posterior. El historial del usuario no muestra patrones maliciosos.",
+    confidence: 94,
+    actions: ["Marcar educativo", "Añadir whitelist", "Ver historial"],
+    timeline: [
+      { icon: "📋", title: "Matrícula en módulo de Ciberseguridad", time: "Sep 2024" },
+      { icon: "✅", title: "Actividad Nmap previa — sesión práctica", time: "Nov 2024" },
+      { icon: "✅", title: "Sin incidentes previos", time: "Historial limpio" }
+    ]
+  },
+  {
+    id: 2, name: "SSH Brute Force — 847 intentos", source: "Firewall → DMZ",
+    type: "critical", score: 98, wazuh: 15, time: "10:18:33",
+    ip: "203.0.113.42", user: "IP externa", vlan: "DMZ — Servidores",
+    reasoning: "<strong>AMENAZA REAL.</strong> IP externa 203.0.113.42 realizando fuerza bruta SSH contra servidor de producción. Origen: AS64496 (Rusia). 847 intentos en 4 minutos. Patrón de diccionario detectado. Ninguna razón pedagógica. Requiere bloqueo inmediato.",
+    confidence: 99,
+    actions: ["BLOQUEAR IP", "Aislar servidor", "Notificar admin"],
+    timeline: [
+      { icon: "⚠️", title: "Primera aparición de esta IP", time: "Hoy 10:14" },
+      { icon: "🚨", title: "Escaneo de puertos previo", time: "Hoy 10:12" },
+      { icon: "🚨", title: "IP en lista negra internacional", time: "Threat Intel" }
+    ]
+  },
+  {
+    id: 3, name: "Antivirus — Falso positivo PsExec", source: "Intune → VLAN 20",
+    type: "fp", score: 8, wazuh: 8, time: "08:55:00",
+    ip: "192.168.20.12", user: "tecnico_lopez", vlan: "VLAN 20 — Docentes",
+    reasoning: "<strong>Falso positivo confirmado.</strong> PsExec ejecutado por técnico de sistemas autorizado (tecnico_lopez) para despliegue remoto de actualizaciones programadas. Actividad habitual los lunes a las 9:00. Hash del binario verificado como legítimo. Certificado válido de Sysinternals.",
+    confidence: 91,
+    actions: ["Confirmar FP", "Añadir excepción", "Ignorar"],
+    timeline: [
+      { icon: "✅", title: "Técnico autorizado — acceso elevado", time: "RBAC verificado" },
+      { icon: "📋", title: "Tarea programada cada lunes", time: "Recurrente" },
+      { icon: "✅", title: "0 incidentes en 14 meses", time: "Historial limpio" }
+    ]
+  },
+  {
+    id: 4, name: "Transferencia inusual — 2.3 GB", source: "Firewall → VLAN 10",
+    type: "medium", score: 67, wazuh: 12, time: "11:02:47",
+    ip: "192.168.10.8", user: "admin_martinez", vlan: "VLAN 10 — Admin",
+    reasoning: "<strong>Riesgo medio — Investigar.</strong> Transferencia de 2.3 GB desde equipo administrativo hacia IP externa no catalogada. El usuario admin_martinez no tiene transferencias de este volumen en el historial. No es horario habitual de backup. Requiere verificación manual.",
+    confidence: 72,
+    actions: ["Investigar", "Contactar usuario", "Suspender sesión"],
+    timeline: [
+      { icon: "ℹ️", title: "Usuario activo desde 2022", time: "Sin incidentes" },
+      { icon: "⚠️", title: "Primera transferencia >500MB", time: "Hoy 11:02" },
+      { icon: "❓", title: "IP destino sin categorizar", time: "Pendiente" }
+    ]
+  },
+  {
+    id: 5, name: "Port scan interno — VLAN 40", source: "Suricata → VLAN 40",
+    type: "medium", score: 55, wazuh: 9, time: "10:45:22",
+    ip: "192.168.40.33", user: "alumno_perez", vlan: "VLAN 40 — Alumnos",
+    reasoning: "<strong>Riesgo moderado.</strong> Escaneo de puertos desde VLAN de alumnos (sin acceso a laboratorio de seguridad). El alumno no está matriculado en el módulo de Ciberseguridad. La actividad no coincide con ninguna práctica programada. Podría ser exploración no autorizada.",
+    confidence: 68,
+    actions: ["Alertar docente", "Limitar acceso", "Registrar"],
+    timeline: [
+      { icon: "📋", title: "Alumno de DAW — no cursa Ciberseg.", time: "Matrícula" },
+      { icon: "⚠️", title: "Sin actividad de red previa", time: "Primera vez" }
+    ]
+  },
+  {
+    id: 6, name: "Metasploit Framework detectado", source: "Suricata → VLAN 30",
+    type: "edu", score: 18, wazuh: 11, time: "10:30:00",
+    ip: "192.168.30.61", user: "alumno_ruiz", vlan: "VLAN 30 — Lab",
+    reasoning: "<strong>Actividad educativa — práctica supervisada.</strong> Uso de Metasploit detectado en VLAN de laboratorio aislado. Práctica de Pentesting programada en horario actual (10:00-12:00). El objetivo es una máquina virtual controlada (192.168.30.200). Docente presente. Actividad esperada.",
+    confidence: 96,
+    actions: ["Marcar educativo", "Añadir whitelist"],
+    timeline: [
+      { icon: "📋", title: "Práctica pentesting en calendario", time: "Programada" },
+      { icon: "✅", title: "VM objetivo aislada y autorizada", time: "Verificado" }
+    ]
+  }
+];
+
+const SCENARIOS = {
+  nmap: ALERTS_DATA[0],
+  bruteforce: ALERTS_DATA[1],
+  exfil: { ...ALERTS_DATA[3], id: 99, name: "Exfiltración de datos — VLAN Admin", time: new Date().toLocaleTimeString('es') },
+  malware: {
+    id: 100, name: "C2 Beacon — Cobalt Strike probable", source: "IDS → VLAN 20",
+    type: "critical", score: 95, wazuh: 14, time: new Date().toLocaleTimeString('es'),
+    ip: "192.168.20.77", user: "docente_sanchez", vlan: "VLAN 20 — Docentes",
+    reasoning: "<strong>CRÍTICO — Posible compromiso.</strong> Tráfico periódico cada 60s hacia IP C2 conocida (185.220.x.x). Patrón de beacon de Cobalt Strike confirmado por heurística. El equipo docente no debería generar este tráfico. Posible infección por phishing. Aislar inmediatamente.",
+    confidence: 92, actions: ["AISLAR EQUIPO", "Análisis forense", "Cambiar credenciales"],
+    timeline: [
+      { icon: "📧", title: "Email sospechoso recibido hace 2h", time: "08:15" },
+      { icon: "🚨", title: "Proceso winword.exe anómalo", time: "08:20" },
+      { icon: "🚨", title: "Beacon C2 iniciado", time: "10:45" }
+    ]
+  },
+  login: { ...ALERTS_DATA[4], id: 101, name: "Múltiples logins fallidos — Portal", time: new Date().toLocaleTimeString('es') },
+  vuln: { ...ALERTS_DATA[1], id: 102, name: "Exploit CVE-2024-1234 — Apache", source: "Suricata → DMZ", time: new Date().toLocaleTimeString('es') }
+};
+
+// ─── State ──────────────────────────────────────────────────────────────────
+let alerts = [...ALERTS_DATA];
+let selectedId = null;
+let totalProcessed = 26;
+
+// ─── Render ──────────────────────────────────────────────────────────────────
+
+function badgeClass(type) {
+  return { critical: 'badge-critical', medium: 'badge-medium', fp: 'badge-fp', edu: 'badge-edu' }[type];
+}
+
+function badgeLabel(type) {
+  return { critical: '🔴 CRÍTICO', medium: '🟠 MEDIO', fp: '🟢 FALSO POS.', edu: '🔵 EDUCATIVO' }[type];
+}
+
+function severityClass(type) {
+  return { critical: 'sev-critical', medium: 'sev-medium', fp: 'sev-fp', edu: 'sev-edu' }[type];
+}
+
+function scoreColor(type) {
+  return { critical: '#ff3b5c', medium: '#ff8a00', fp: '#00e676', edu: '#448aff' }[type];
+}
+
+function renderAlerts() {
+  const list = document.getElementById('alert-list');
+  list.innerHTML = '';
+  [...alerts].reverse().forEach((a, i) => {
+    const div = document.createElement('div');
+    div.className = `alert-item${selectedId === a.id ? ' selected' : ''}`;
+    div.style.animationDelay = `${i * 0.05}s`;
+    div.innerHTML = `
+      <div class="severity-dot ${severityClass(a.type)}"></div>
+      <div class="alert-main">
+        <div class="alert-name">${a.name}</div>
+        <div class="alert-source">${a.source}</div>
+      </div>
+      <div><span class="ai-badge ${badgeClass(a.type)}">${badgeLabel(a.type)}</span></div>
+      <div class="alert-score">
+        <div style="font-size:10px;text-align:right;color:${scoreColor(a.type)}">${a.score}/100</div>
+        <div class="score-bar-wrap"><div class="score-bar" style="width:${a.score}%;background:${scoreColor(a.type)}"></div></div>
+        <div style="font-size:9px;color:var(--text-dim);margin-top:2px;">Wazuh Lv.${a.wazuh}</div>
+      </div>
+      <div class="alert-time">${a.time}</div>
+    `;
+    div.onclick = () => selectAlert(a.id);
+    list.appendChild(div);
+  });
+  updateCounters();
+}
+
+function selectAlert(id) {
+  selectedId = id;
+  renderAlerts();
+  const a = alerts.find(x => x.id === id);
+  if (!a) return;
+
+  document.getElementById('analysis-panel').innerHTML = `
+    <div class="context-grid">
+      <div class="ctx-item"><div class="ctx-label">IP Origen</div><div class="ctx-value">${a.ip}</div></div>
+      <div class="ctx-item"><div class="ctx-label">Usuario</div><div class="ctx-value">${a.user}</div></div>
+      <div class="ctx-item"><div class="ctx-label">VLAN</div><div class="ctx-value">${a.vlan}</div></div>
+      <div class="ctx-item"><div class="ctx-label">Hora</div><div class="ctx-value">${a.time}</div></div>
+    </div>
+    <div class="ai-reasoning">${a.reasoning}</div>
+    <div class="confidence-meter">
+      <div class="confidence-label"><span>Confianza IA</span><span style="color:var(--accent)">${a.confidence}%</span></div>
+      <div class="confidence-track"><div class="confidence-fill" style="width:0%" id="conf-fill"></div></div>
+    </div>
+    <div class="action-buttons">
+      ${a.actions.map((ac, i) => `<button class="btn${i===0?' primary':''}" onclick="handleAction('${ac}')">${ac}</button>`).join('')}
+    </div>
+  `;
+
+  setTimeout(() => {
+    const fill = document.getElementById('conf-fill');
+    if (fill) fill.style.width = a.confidence + '%';
+  }, 100);
+
+  document.getElementById('device-timeline').innerHTML = a.timeline.map(t => `
+    <div class="timeline-item">
+      <div class="tl-dot">${t.icon}</div>
+      <div class="tl-content">
+        <div class="tl-title">${t.title}</div>
+        <div class="tl-time">${t.time}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateCounters() {
+  document.getElementById('count-critical').textContent = alerts.filter(a => a.type === 'critical').length;
+  document.getElementById('count-medium').textContent = alerts.filter(a => a.type === 'medium').length;
+  document.getElementById('count-fp').textContent = alerts.filter(a => a.type === 'fp').length;
+  document.getElementById('count-edu').textContent = alerts.filter(a => a.type === 'edu').length;
+  document.getElementById('alert-total').textContent = `${totalProcessed} eventos procesados`;
+  const saved = Math.round((alerts.filter(a=>a.type==='fp'||a.type==='edu').length / alerts.length) * 100);
+  document.getElementById('processed-count').textContent = `Procesados: ${totalProcessed} eventos | Fatiga reducida: ${saved}%`;
+}
+
+function simulateEvent() {
+  const scenario = document.getElementById('sim-scenario').value;
+  const proc = document.getElementById('processing');
+  const btn = document.querySelector('.sim-btn');
+  btn.disabled = true;
+  proc.classList.add('active');
+
+  setTimeout(() => {
+    proc.classList.remove('active');
+    btn.disabled = false;
+    const newAlert = { ...SCENARIOS[scenario] };
+    newAlert.id = Date.now();
+    newAlert.time = new Date().toLocaleTimeString('es');
+    alerts.push(newAlert);
+    totalProcessed++;
+    renderAlerts();
+    selectAlert(newAlert.id);
+    // Scroll to top
+    document.getElementById('alert-list').scrollTop = 0;
+  }, 2200);
+}
+
+function handleAction(action) {
+  if (!selectedId) return;
+  if (action === 'Confirmar FP' || action === 'Ignorar' || action === 'Marcar educativo') {
+    alerts = alerts.filter(a => a.id !== selectedId);
+    selectedId = null;
+    document.getElementById('analysis-panel').innerHTML = `<div style="color:var(--text-dim);font-size:11px;text-align:center;padding:20px;">Alerta procesada ✓</div>`;
+    document.getElementById('device-timeline').innerHTML = `<div style="color:var(--text-dim);font-size:11px;text-align:center;padding:10px;">Sin dispositivo seleccionado</div>`;
+    renderAlerts();
+  } else {
+    const btn = event.target;
+    btn.textContent = '✓ Ejecutado';
+    btn.style.color = 'var(--green)';
+    btn.style.borderColor = 'var(--green)';
+    setTimeout(() => { btn.textContent = action; btn.style.color=''; btn.style.borderColor=''; }, 2000);
+  }
+}
+
+// ─── Clock ──────────────────────────────────────────────────────────────────
+
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent = now.toLocaleTimeString('es');
+  // School hours 8-15
+  const h = now.getHours();
+  const status = document.getElementById('school-status');
+  if (h >= 8 && h < 15) {
+    status.textContent = '⬡ HORARIO LECTIVO';
+    status.style.color = 'var(--green)';
+  } else {
+    status.textContent = '⬡ FUERA DE HORARIO';
+    status.style.color = 'var(--text-dim)';
+  }
+}
+
+setInterval(updateClock, 1000);
+updateClock();
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+renderAlerts();
+
+// Auto-select first alert after a moment
+setTimeout(() => selectAlert(2), 600);
+</script>
+</body>
+</html>
